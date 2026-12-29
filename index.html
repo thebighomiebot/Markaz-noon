@@ -51,7 +51,7 @@ function fix(s){if(s.fee)return;s.fee=s.total/s.n;const [y,m]=s.start.split('-')
 data.list.forEach(fix);
 const hash=s=>{let h=2166136261;for(const c of 'quran:'+s)h=Math.imul(h^c.charCodeAt(0),16777619);return String(h>>>0)};
 const msg=t=>{const m=$('msg');if(m)m.textContent=t};
-function save(){if(broken)return msg('تعذّرت قراءة البيانات المحفوظة، ولن يتم الحفظ فوقها.'),false;try{localStorage.setItem(KEY,JSON.stringify(data));later();return true}catch(e){msg('تعذّر الحفظ في هذا المتصفح.');return false}}
+function save(){if(broken)return msg('تعذّرت قراءة البيانات المحفوظة، ولن يتم الحفظ فوقها.'),false;try{localStorage.setItem(KEY,JSON.stringify(data));push();later();return true}catch(e){msg('تعذّر الحفظ في هذا المتصفح.');return false}}
 function cell(s,key){const got=s.paid[key]||0,full=got>=s.fee-.01,isLate=!full&&key>=s.start&&key<thisMonth();return{key,got,full,isLate,off:key<s.start}}
 function calc(s){let late=0,[y,m]=s.start.split('-').map(Number);
 for(let k=s.start;k<thisMonth();){const x=cell(s,k);if(x.isLate)late+=s.fee-x.got;m++;if(m>12){m=1;y++}k=y+'-'+two(m)}return{late}}
@@ -79,17 +79,41 @@ idb().then(h=>{if(h){handle=h;state.drive='بانتظار الإذن';show()}}).
 async function grant(){if(!handle)return;try{if(await handle.requestPermission({mode:'readwrite'})==='granted'){state.drive='متصل';later()}}catch(e){}show()}
 async function toDrive(){if(!handle)return;try{if(await handle.queryPermission({mode:'readwrite'})!=='granted'){state.drive='بانتظار الإذن';return}const w=await handle.createWritable();await w.write(JSON.stringify(payload()));await w.close();state.drive='✓ محفوظ'}catch(e){state.drive='⚠ فشل الحفظ'}}
 async function json(url,opt){const r=await fetch(url,opt);const j=await r.json();if(!r.ok)throw new Error(j.error?.message||j.error||r.status);return j}
-async function fireUrl(path){const f=cfg.fire,t=await json('https://securetoken.googleapis.com/v1/token?key='+encodeURIComponent(f.key),{method:'POST',body:new URLSearchParams({grant_type:'refresh_token',refresh_token:f.token})});return f.url+'/quranInstitute/'+f.uid+'/'+path+'.json?auth='+t.id_token}
-async function toFire(force){if(!cfg.fire)return;try{const remote=await json(await fireUrl('latest/updated'));
-if(!force&&remote&&remote!==cfg.fire.seen){state.fire='⚠ توجد نسخة مختلفة، راجع الإعدادات';return}
-const p=payload(),body=JSON.stringify(p);await json(await fireUrl('latest'),{method:'PUT',body});await json(await fireUrl('daily/'+new Date().toLocaleDateString('en-CA')),{method:'PUT',body});cfg.fire.seen=p.updated;keep();state.fire='✓ محفوظ'}catch(e){state.fire='⚠ غير متصل أو خطأ'}}
-async function flush(){if(busy){again=true;return}if(!data.list.length)return;busy=true;state.drive=handle?'جارٍ الحفظ…':state.drive;state.fire=cfg.fire?'جارٍ الحفظ…':state.fire;show();await Promise.all([toDrive(),toFire()]);busy=false;show();if(again){again=false;flush()}}
-function later(){clearTimeout(timer);timer=setTimeout(flush,1200)}
-addEventListener('online',later);
+if(cfg.fire&&cfg.fire.v!==2){delete cfg.fire;keep()}
+let F=null,stop=null,connecting=false;
+const copy=o=>JSON.parse(JSON.stringify(o));
+async function connect(password){if(!cfg.fire||connecting||(F&&!password))return;connecting=true;try{
+const u='https://www.gstatic.com/firebasejs/10.12.2/firebase-';
+const [A,Au,S]=await Promise.all([import(u+'app.js'),import(u+'auth.js'),import(u+'firestore.js')]);
+const {key,project,email}=cfg.fire,app2=A.getApps()[0]||A.initializeApp({apiKey:key,projectId:project,authDomain:project+'.firebaseapp.com'}),auth=Au.getAuth(app2);
+if(password)await Au.signInWithEmailAndPassword(auth,email,password);else await auth.authStateReady();
+if(!auth.currentUser)throw new Error('سجّل الدخول من جديد');
+let db;try{db=S.initializeFirestore(app2,{localCache:S.persistentLocalCache({tabManager:S.persistentMultipleTabManager()})})}catch(e){db=S.getFirestore(app2)}
+F={S,db,root:['quranInstitute',auth.currentUser.uid]};push();if(stop)stop();
+stop=S.onSnapshot(S.collection(db,...F.root,'students'),{includeMetadataChanges:true},sn=>{
+if(sn.metadata.fromCache){state.fire='بانتظار الاتصال';return show()}
+data.list=sn.docs.map(d=>({...d.data(),id:d.id,paid:{...d.data().paid}}));cfg.base=copy(data.list);keep();
+try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){}
+state.fire=sn.metadata.hasPendingWrites?'جارٍ المزامنة…':'✓ متزامن';show();if($('q'))rows();daily();later(true)},e=>{state.fire='⚠ '+e.code;show()})
+}catch(e){F=null;state.fire='⚠ '+(e.code||e.message);if(password)throw e}finally{connecting=false;show()}}
+function push(){if(!F)return;const {S,db,root}=F,ref=id=>S.doc(db,...root,'students',id),fail=e=>{state.fire='⚠ '+e.code;show()};
+const base=new Map((cfg.base||[]).map(s=>[s.id,s]));
+for(const s of data.list){const b=base.get(s.id);base.delete(s.id);
+if(!b){S.setDoc(ref(s.id),copy(s),{merge:true}).catch(fail);continue}
+const ch={};for(const k of ['name','phone','fee','start'])if(s[k]!==b[k])ch[k]=s[k];
+for(const m in {...s.paid,...b.paid})if(s.paid[m]!==b.paid[m])ch['paid.'+m]=s.paid[m]??S.deleteField();
+if(Object.keys(ch).length)S.updateDoc(ref(s.id),ch).catch(fail)}
+for(const id of base.keys())S.deleteDoc(ref(id)).catch(fail);
+cfg.base=copy(data.list);keep()}
+async function daily(){const day=new Date().toLocaleDateString('en-CA');if(cfg.day===day||!F||!data.list.length)return;const {S,db,root}=F,ref=S.doc(db,...root,'daily',day);
+try{if(!(await S.getDoc(ref)).exists())await S.setDoc(ref,{json:JSON.stringify(payload())});cfg.day=day;keep()}catch(e){}}
+async function flush(){if(!handle||!data.list.length)return;if(busy){again=true;return}busy=true;await toDrive();busy=false;show();if(again){again=false;flush()}}
+function later(quiet){clearTimeout(timer);timer=setTimeout(flush,1200);if(!quiet)connect()}
+addEventListener('online',()=>later());
 function bump(){clearTimeout(idle);if(open)idle=setTimeout(()=>{document.querySelectorAll('dialog').forEach(d=>d.remove());gate()},300000)}
 addEventListener('click',bump);addEventListener('keydown',bump);
 async function restore(d){if(!d||!Array.isArray(d.list)||!d.list.every(s=>s&&s.name&&s.start&&(s.fee>0||s.total>0&&s.n>0)&&s.paid))return msg('لا توجد نسخة احتياطية صالحة.'),false;
-if(!await ask('سيتم استبدال بيانات هذا الجهاز بنسخة فيها '+d.list.length+' طالب. هل تريد المتابعة؟','نعم، استرجع'))return false;d.list.forEach(fix);data.list=d.list;if(d.title)data.title=d.title;broken=false;if(!save())return false;msg('تم الاسترجاع.');return true}
+if(!await ask('سيتم استبدال البيانات على كل الأجهزة المرتبطة بنسخة فيها '+d.list.length+' طالب. هل تريد المتابعة؟','نعم، استرجع'))return false;d.list.forEach(fix);data.list=d.list;if(d.title)data.title=d.title;broken=false;if(!save())return false;msg('تم الاسترجاع.');return true}
 function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click()}
 function home(){open=true;bump();
 app.innerHTML=`<div class="row"><h1>${esc(title())}</h1><button id="gear" aria-label="الإعدادات">⚙️</button></div><div class="row"><input id="q" placeholder="ابحث باسم الطالب" value="${esc(q)}"><button class="p" id="add">+ طالب</button></div><div id="sum"></div><div id="msg" class="late"></div><div id="l"></div><small id="st"></small>`;
@@ -97,17 +121,17 @@ $('gear').onclick=settings;$('add').onclick=()=>form();$('q').oninput=e=>{q=e.ta
 function settings(){const f=cfg.fire||{},inp=(id,t,v='',type='text')=>`<label>${t}</label><input id="${id}" type="${type}" value="${esc(v)}" dir="ltr">`,btn=(id,t,c='')=>`<button id="${id}" class="${c}">${t}</button>`;
 app.innerHTML=`<div class="row"><h2>الإعدادات</h2>${btn('back','رجوع')}</div><div id="msg" class="late"></div><small id="st"></small>
 <section><h2>Google Drive</h2><small>اختر ملفاً داخل مجلد Google Drive على الكمبيوتر.</small><div class="row">${btn('gd','اختيار ملف النسخة','p')}${btn('gr','استرجاع من ملف')}</div><input id="file" type="file" accept=".json" hidden></section>
-<section><h2>Firebase</h2>${inp('fk','Web API Key',f.key)}${inp('fu','Database URL',f.url)}${inp('fe','البريد الإلكتروني',f.email,'email')}${inp('fp','كلمة مرور Firebase','','password')}<div class="row">${btn('fc','ربط','p')}${btn('fr','استرجاع من Firebase')}${btn('fw','رفع بيانات هذا الجهاز')}</div></section>
+<section><h2>Firebase</h2>${inp('fk','Web API Key',f.key)}${inp('fu','Project ID',f.project)}${inp('fe','البريد الإلكتروني',f.email,'email')}${inp('fp','كلمة مرور Firebase','','password')}<div class="row">${btn('fc','ربط','p')}</div><small>استخدم نفس الحساب على كل الأجهزة لمشاركة البيانات.</small><label>استرجاع نسخة يوم سابق</label><input id="rd" type="date"><div class="row">${btn('fr','استرجاع')}</div></section>
 <section><h2>كلمة مرور التطبيق</h2>${inp('o','الحالية','','password')}${inp('n1','الجديدة','','password')}${inp('n2','تأكيد الجديدة','','password')}<div class="row">${btn('cp','تغيير كلمة المرور','p')}</div></section>
 <section><h2>أخرى</h2><label>اسم المعهد</label><input id="tt" value="${esc(title())}"><div class="row">${btn('st2','حفظ الاسم')}${btn('csv','تصدير إلى Excel')}${btn('dl','تنزيل نسخة')}${btn('pr','طباعة الجدول')}${btn('th','فاتح / داكن')}${btn('out','قفل الآن')}</div><small>يُقفل التطبيق تلقائياً بعد ٥ دقائق دون استخدام.</small></section>`;
 show();$('back').onclick=home;$('out').onclick=gate;
 $('gd').onclick=async()=>{if(!window.showSaveFilePicker)return msg('هذا المتصفح لا يدعم الحفظ التلقائي في ملف. استخدم Chrome أو Edge على الكمبيوتر.');try{const h=await showSaveFilePicker({suggestedName:'quran-institute-backup.json'});let old=null;try{old=JSON.parse(await(await h.getFile()).text())}catch(e){}
 if(old?.list?.length&&!data.list.length&&!await restore(old))return;handle=h;await idb(h).catch(()=>{});state.drive='متصل';await flush();msg('تم ربط الملف.')}catch(e){if(e.name!=='AbortError')msg('تعذّر ربط الملف.')}};
 $('gr').onclick=()=>$('file').click();$('file').onchange=async e=>{try{await restore(JSON.parse(await e.target.files[0].text()))}catch(x){msg('الملف غير صالح.')}e.target.value=''};
-$('fc').onclick=async()=>{try{const key=$('fk').value.trim(),url=$('fu').value.trim().replace(/\/+$/,''),email=$('fe').value.trim();if(!/^https:\/\//.test(url))return msg('رابط قاعدة البيانات يجب أن يبدأ بـ https://');
-const r=await json('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key='+encodeURIComponent(key),{method:'POST',body:JSON.stringify({email,password:$('fp').value,returnSecureToken:true})});cfg.fire={key,url,email,uid:r.localId,token:r.refreshToken};keep();await toFire();show();msg(state.fire.startsWith('⚠')?state.fire:'تم الربط.')}catch(e){msg('فشل الربط: '+e.message)}};
-$('fr').onclick=async()=>{if(!cfg.fire)return msg('اربط Firebase أولاً.');try{const d=await json(await fireUrl('latest'));if(d&&await restore(d)){cfg.fire.seen=d.updated;keep();later()}else if(!d)msg('لا توجد نسخة في Firebase.')}catch(e){msg('تعذّر الاسترجاع.')}};
-$('fw').onclick=async()=>{if(!cfg.fire||!data.list.length)return msg('لا توجد بيانات أو لم يتم الربط.');if(await ask('سيتم استبدال آخر نسخة في Firebase ببيانات هذا الجهاز. متابعة؟','نعم، ارفع')){await toFire(true);show();msg(state.fire)}};
+$('fc').onclick=async()=>{const key=$('fk').value.trim(),project=$('fu').value.trim(),email=$('fe').value.trim(),pw=$('fp').value;if(!key||!project||!email||!pw)return msg('املأ كل الحقول.');
+if(cfg.fire&&(cfg.fire.project!==project||cfg.fire.email!==email))cfg.base=[];cfg.fire={v:2,key,project,email};keep();msg('جارٍ الربط…');
+try{if(F)location.reload();else{await connect(pw);msg('تم الربط.')}}catch(e){msg('فشل الربط: '+(e.code||e.message))}};
+$('fr').onclick=async()=>{if(!F||!$('rd').value)return msg('اربط Firebase واختر التاريخ.');try{const d=await F.S.getDoc(F.S.doc(F.db,...F.root,'daily',$('rd').value));if(!d.exists())return msg('لا توجد نسخة لهذا اليوم.');await restore(JSON.parse(d.data().json))}catch(e){msg('تعذّر الاسترجاع.')}};
 $('cp').onclick=()=>{const n=$('n1').value;if(hash($('o').value)!==data.lock)return msg('كلمة المرور الحالية غير صحيحة.');if(n.length<4||n!==$('n2').value)return msg('٤ خانات على الأقل مع تطابق التأكيد.');data.lock=hash(n);if(save())msg('تم تغيير كلمة المرور.')};
 $('st2').onclick=()=>{data.title=$('tt').value.trim();if(save())msg('تم حفظ الاسم.')};
 $('dl').onclick=()=>download('quran-backup-'+new Date().toLocaleDateString('en-CA')+'.json',JSON.stringify(payload()),'application/json');
@@ -123,8 +147,8 @@ $('l').innerHTML=yearBar()+(body?`<div class="grid"><table><thead><tr><th>الط
 bindYear(rows);const g=$('l').querySelector('.grid');if(g)g.scrollLeft=pos;
 $('l').querySelectorAll('.name').forEach(e=>e.onclick=()=>view(e.dataset.id));
 $('l').querySelectorAll('.box').forEach(e=>e.onclick=async()=>{if(await toggle(e.dataset.s,e.dataset.k))rows()})}
-async function toggle(id,k,amount){const s=data.list.find(x=>x.id===id),old=s.paid[k];
-if(old){if(!await ask('هل تريد إلغاء علامة الدفع لشهر '+k.slice(5)+'/'+k.slice(0,4)+' للطالب '+s.name+'؟ (المبلغ '+fmt(old)+')','نعم، ألغِ العلامة'))return false;delete s.paid[k]}
+async function toggle(id,k,amount){let s=data.list.find(x=>x.id===id);if(!s)return false;const old=s.paid[k];
+if(old){if(!await ask('هل تريد إلغاء علامة الدفع لشهر '+k.slice(5)+'/'+k.slice(0,4)+' للطالب '+s.name+'؟ (المبلغ '+fmt(old)+')','نعم، ألغِ العلامة'))return false;s=data.list.find(x=>x.id===id);if(!s)return false;delete s.paid[k]}
 else{const a=amount??s.fee;if(!(a>0&&a<=s.fee+.01))return msg('أدخل مبلغاً لا يتجاوز القسط الشهري.'),false;s.paid[k]=a}
 if(save())return true;old?s.paid[k]=old:delete s.paid[k];return false}
 function form(s){
@@ -132,10 +156,10 @@ const f=(id,t,v,type='text')=>`<label>${t}</label><input id="${id}" type="${type
 const st=s?.start??(thisMonth()<FIRST+'-01'?FIRST+'-01':thisMonth());
 app.innerHTML=`<h2>${s?'تعديل الطالب':'طالب جديد'}</h2>${f('name','اسم الطالب',s?.name??'')}${f('phone','الهاتف',s?.phone??'','tel')}${f('fee','القسط الشهري',s?.fee??'')}<label>أول شهر للدفع (الشهر / السنة)</label><div class="row" style="flex-wrap:nowrap"><select id="sm">${MM.map(m=>`<option value="${m}">${Number(m)}</option>`).join('')}</select><input id="sy" inputmode="numeric" value="${st.slice(0,4)}"></div><div class="row"><button class="p" id="ok">حفظ الطالب</button><button id="back">رجوع</button></div><div id="msg" class="late"></div>`;
 $('sm').value=st.slice(5);$('back').onclick=()=>s?view(s.id):home();
-$('ok').onclick=()=>{const y=num($('sy').value),d={id:s?.id??'s'+Date.now(),name:$('name').value.trim(),phone:$('phone').value.trim(),fee:num($('fee').value),start:y+'-'+$('sm').value,paid:s?.paid??{}};
+$('ok').onclick=()=>{const y=num($('sy').value),d={id:s?.id??'s'+Date.now(),name:$('name').value.trim(),phone:$('phone').value.trim(),fee:num($('fee').value),start:y+'-'+$('sm').value,paid:data.list.find(x=>x.id===s?.id)?.paid??{}};
 if(!d.name||d.fee<=0||!(y>=FIRST&&y<2100))return msg('أدخل الاسم والقسط الشهري وسنة من 2027 فما بعد.');
 const old=data.list;data.list=old.filter(x=>x.id!==d.id).concat(d);if(save())view(d.id);else data.list=old}}
-function view(id){const s=data.list.find(x=>x.id===id),c=calc(s);
+function view(id){const s=data.list.find(x=>x.id===id);if(!s)return home();const c=calc(s);
 app.innerHTML=`<div class="row"><button id="back">رجوع</button><button id="edit">تعديل</button></div><h2>${esc(s.name)}</h2><small dir="ltr">${esc(s.phone)}</small><p>القسط الشهري <b>${fmt(s.fee)}</b>${c.late?` — <span class="late">متأخر ${fmt(c.late)}</span>`:''}</p><div id="msg" class="late"></div>${yearBar()}${MM.map(m=>{const x=cell(s,year+'-'+m);return x.off&&!x.got?'':`<div class="item"><button class="box ${cls(x)}" data-k="${x.key}" aria-label="${x.key}" aria-pressed="${x.full}">${x.got?'✓':''}</button><span class="${x.isLate?'late':''}">${label(x.key)}</span>${x.got?`<b>${fmt(x.got)}</b>`:`<input id="a${m}" inputmode="decimal" value="${Math.round(s.fee*100)/100}">`}</div>`}).join('')}<div class="row"><button class="late" id="del">حذف الطالب</button></div>`;
 $('back').onclick=home;$('edit').onclick=()=>form(s);bindYear(()=>view(id));
 app.querySelectorAll('.box').forEach(e=>e.onclick=async()=>{const k=e.dataset.k,f=$('a'+k.slice(5));if(await toggle(id,k,f?num(f.value):undefined))view(id)});
