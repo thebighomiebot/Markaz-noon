@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>أقساط معهد القرآن</title>
+<meta name="claude:search" content="تطبيق عربي لمتابعة أقساط طلاب معهد القرآن: إضافة الطلاب وجدول الأقساط الشهرية وتسجيل الدفعات ومعرفة المتأخرين، مع كلمة مرور.">
+<style>
+:root{--bg:#eef3f1;--card:#fff;--ink:#12302b;--mute:#5c716c;--line:#cbd9d5;--main:#0f5b4c;--on:#fff;--gold:#b8892b;--bad:#a8322a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d1b18;--card:#152723;--ink:#e6f0ed;--mute:#93aaa4;--line:#2c443e;--main:#4fbfa4;--on:#06201a;--gold:#d9b059;--bad:#ff8a80;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0d1b18;--card:#152723;--ink:#e6f0ed;--mute:#93aaa4;--line:#2c443e;--main:#4fbfa4;--on:#06201a;--gold:#d9b059;--bad:#ff8a80;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Tajawal,sans-serif}
+main{max-width:560px;margin:auto;padding:16px}
+h1,h2{font-family:Amiri,serif;margin:8px 0}h1{color:var(--main);border-bottom:3px double var(--gold)}
+input,button{font:inherit;border-radius:8px;border:1px solid var(--line);padding:10px;background:var(--card);color:var(--ink)}
+input{width:100%}label{display:block;margin-top:10px;color:var(--mute)}
+button{cursor:pointer}.p{background:var(--main);color:var(--on);border-color:var(--main);font-weight:700}
+.row{display:flex;gap:8px;margin:10px 0;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.card{background:var(--card);border-bottom:1px solid var(--line);padding:12px;cursor:pointer;display:block;width:100%;text-align:right;border-radius:0}
+.late{color:var(--bad);font-weight:700}small{color:var(--mute)}
+.dots{display:flex;gap:6px;flex-wrap:wrap;padding:4px}.dots i{width:10px;height:10px;transform:rotate(45deg);border:1px solid var(--gold)}.dots i.on{background:var(--gold)}.dots i.l{border-color:var(--bad);background:var(--bad)}
+.pay input{width:90px}select{font:inherit;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);width:100%}
+main{max-width:960px}h1{border:0;background:var(--main);color:var(--on);border-radius:16px;padding:12px 16px}
+#sum,.grid,.item{background:var(--card);border:1px solid var(--line);border-radius:14px}#sum{padding:12px;margin-top:10px}
+input,button{border-radius:12px}.grid{overflow-x:auto}table{border-collapse:collapse;width:100%}
+th,td{border-bottom:1px solid var(--line);padding:4px;text-align:center;min-width:52px}thead td,thead th{color:var(--mute);padding:10px 4px}
+tr>th:first-child{position:sticky;right:0;background:var(--card);z-index:1;border-left:1px solid var(--line);min-width:120px;max-width:150px}
+.name{border:0;width:100%;text-align:right;padding:4px}.name small{display:block}.now{background:var(--main);color:var(--on)!important}.none{color:var(--line)}
+.box{width:44px;height:44px;padding:0;flex:none;border:2px solid var(--line);font-weight:700}.box.on{background:var(--main);border-color:var(--main);color:var(--on)}.box.l{border-color:var(--bad)}.box.part{border-color:var(--gold);font-size:12px}
+.item{display:flex;align-items:center;gap:12px;padding:8px;margin:6px 0}.item span{flex:1}.item input{width:90px}
+dialog{max-width:320px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink)}dialog::backdrop{background:#0008}
+section{border-top:1px solid var(--line);margin-top:16px}h1{flex:1;font-size:22px}#q{flex:1;width:auto}@media print{input,button,#st,.years{display:none}.name{display:block}}
+</style>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0f5b4c">
+<link rel="icon" href="icon-192.png">
+</head>
+<body><main id="app">جارٍ التحميل…</main>
+<script>
+const app=document.getElementById('app'),KEY='quran-inst-v1';
+let data={lock:null,list:[]},broken=false,q='',year=Math.max(2027,new Date().getFullYear());
+try{const r=localStorage.getItem(KEY);if(r)data=JSON.parse(r)}catch(e){broken=true}
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const $=id=>document.getElementById(id);
+const num=v=>Number(String(v).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace('٫','.'))||0;
+const fmt=n=>(Math.round(n*100)/100).toLocaleString('en');
+const thisMonth=()=>new Date().toLocaleDateString('en-CA').slice(0,7);
+const FIRST=2027,two=n=>String(n).padStart(2,'0'),MM=Array.from({length:12},(_,i)=>two(i+1));
+const label=k=>'<bdi>'+k.slice(5)+'/'+k.slice(0,4)+'</bdi>';
+function fix(s){if(s.fee)return;s.fee=s.total/s.n;const [y,m]=s.start.split('-').map(Number),paid={};for(const i in s.paid){const t=m-1+Number(i);paid[(y+Math.floor(t/12))+'-'+two(t%12+1)]=s.paid[i]}s.paid=paid;if(s.start<FIRST+'-01')s.start=FIRST+'-01';delete s.total;delete s.n}
+data.list.forEach(fix);
+const hash=s=>{let h=2166136261;for(const c of 'quran:'+s)h=Math.imul(h^c.charCodeAt(0),16777619);return String(h>>>0)};
+const msg=t=>{const m=$('msg');if(m)m.textContent=t};
+function save(){if(broken)return msg('تعذّرت قراءة البيانات المحفوظة، ولن يتم الحفظ فوقها.'),false;try{localStorage.setItem(KEY,JSON.stringify(data));later();return true}catch(e){msg('تعذّر الحفظ في هذا المتصفح.');return false}}
+function cell(s,key){const got=s.paid[key]||0,full=got>=s.fee-.01,isLate=!full&&key>=s.start&&key<thisMonth();return{key,got,full,isLate,off:key<s.start}}
+function calc(s){let late=0,[y,m]=s.start.split('-').map(Number);
+for(let k=s.start;k<thisMonth();){const x=cell(s,k);if(x.isLate)late+=s.fee-x.got;m++;if(m>12){m=1;y++}k=y+'-'+two(m)}return{late}}
+const cls=x=>x.full?'on':x.got?'part':x.isLate?'l':'';
+const yearBar=()=>`<div class="row years"><button id="py" ${year<=FIRST?'disabled':''}>السنة السابقة</button><b>${year}</b><button id="ny">السنة التالية</button></div>`;
+const bindYear=fn=>{$('py').onclick=()=>{year--;fn()};$('ny').onclick=()=>{year++;fn()}};
+function ask(text,yes){return new Promise(done=>{const d=document.createElement('dialog');d.innerHTML=`<p>${esc(text)}</p><div class="row"><button class="p" value="y">${yes}</button><button value="n" autofocus>لا، رجوع</button></div>`;document.body.append(d);
+const end=v=>{d.close();d.remove();done(v)};d.oncancel=e=>{e.preventDefault();end(false)};d.querySelectorAll('button').forEach(b=>b.onclick=()=>end(b.value==='y'));d.showModal()})}
+function gate(){open=false;clearTimeout(idle);const first=!data.lock;
+app.innerHTML=`<h1>${esc(title())}</h1><label>${first?'أنشئ كلمة مرور':'كلمة المرور'}</label><input id="pw" type="password">${first?'<label>أعد كتابتها</label><input id="pw2" type="password">':''}<div class="row"><button class="p" id="go">${first?'حفظ كلمة المرور':'دخول'}</button></div><div id="msg" class="late"></div>`;
+if(broken)msg('تعذّرت قراءة البيانات المحفوظة في هذا المتصفح.');
+$('go').onclick=()=>{const v=$('pw').value;
+if(first){if(v.length<4||v!==$('pw2').value)return msg('اكتب ٤ خانات على الأقل وتأكد من التطابق.');data.lock=hash(v);if(!save())return}
+else if(hash(v)!==data.lock)return msg('كلمة المرور غير صحيحة.');grant();home();later()};
+app.onkeydown=e=>{if(e.key==='Enter'&&$('go'))$('go').click()}}
+let cfg={};try{cfg=JSON.parse(localStorage.getItem('quran-cfg'))||{}}catch(e){}
+const keep=()=>{try{localStorage.setItem('quran-cfg',JSON.stringify(cfg))}catch(e){}};
+const title=()=>data.title||'أقساط معهد القرآن';
+const theme=()=>{if(cfg.theme)document.documentElement.dataset.theme=cfg.theme};theme();
+const state={drive:'غير مفعّل',fire:'غير مفعّل'};let handle=null,timer,idle,open=false,busy=false,again=false;
+const show=()=>{const e=$('st');if(e)e.textContent='Drive: '+state.drive+' · Firebase: '+state.fire};
+const payload=()=>({updated:Date.now(),title:title(),list:data.list});
+function idb(value){return new Promise((ok,no)=>{const r=indexedDB.open('quran-inst',1);r.onupgradeneeded=()=>r.result.createObjectStore('k');r.onerror=()=>no(r.error);r.onsuccess=()=>{const s=r.result.transaction('k','readwrite').objectStore('k'),q=value===undefined?s.get('h'):s.put(value,'h');q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)}})}
+idb().then(h=>{if(h){handle=h;state.drive='بانتظار الإذن';show()}}).catch(()=>{});
+async function grant(){if(!handle)return;try{if(await handle.requestPermission({mode:'readwrite'})==='granted'){state.drive='متصل';later()}}catch(e){}show()}
+async function toDrive(){if(!handle)return;try{if(await handle.queryPermission({mode:'readwrite'})!=='granted'){state.drive='بانتظار الإذن';return}const w=await handle.createWritable();await w.write(JSON.stringify(payload()));await w.close();state.drive='✓ محفوظ'}catch(e){state.drive='⚠ فشل الحفظ'}}
+async function json(url,opt){const r=await fetch(url,opt);const j=await r.json();if(!r.ok)throw new Error(j.error?.message||j.error||r.status);return j}
+async function fireUrl(path){const f=cfg.fire,t=await json('https://securetoken.googleapis.com/v1/token?key='+encodeURIComponent(f.key),{method:'POST',body:new URLSearchParams({grant_type:'refresh_token',refresh_token:f.token})});return f.url+'/quranInstitute/'+f.uid+'/'+path+'.json?auth='+t.id_token}
+async function toFire(force){if(!cfg.fire)return;try{const remote=await json(await fireUrl('latest/updated'));
+if(!force&&remote&&remote!==cfg.fire.seen){state.fire='⚠ توجد نسخة مختلفة، راجع الإعدادات';return}
+const p=payload(),body=JSON.stringify(p);await json(await fireUrl('latest'),{method:'PUT',body});await json(await fireUrl('daily/'+new Date().toLocaleDateString('en-CA')),{method:'PUT',body});cfg.fire.seen=p.updated;keep();state.fire='✓ محفوظ'}catch(e){state.fire='⚠ غير متصل أو خطأ'}}
+async function flush(){if(busy){again=true;return}if(!data.list.length)return;busy=true;state.drive=handle?'جارٍ الحفظ…':state.drive;state.fire=cfg.fire?'جارٍ الحفظ…':state.fire;show();await Promise.all([toDrive(),toFire()]);busy=false;show();if(again){again=false;flush()}}
+function later(){clearTimeout(timer);timer=setTimeout(flush,1200)}
+addEventListener('online',later);
+function bump(){clearTimeout(idle);if(open)idle=setTimeout(()=>{document.querySelectorAll('dialog').forEach(d=>d.remove());gate()},300000)}
+addEventListener('click',bump);addEventListener('keydown',bump);
+async function restore(d){if(!d||!Array.isArray(d.list)||!d.list.every(s=>s&&s.name&&s.start&&(s.fee>0||s.total>0&&s.n>0)&&s.paid))return msg('لا توجد نسخة احتياطية صالحة.'),false;
+if(!await ask('سيتم استبدال بيانات هذا الجهاز بنسخة فيها '+d.list.length+' طالب. هل تريد المتابعة؟','نعم، استرجع'))return false;d.list.forEach(fix);data.list=d.list;if(d.title)data.title=d.title;broken=false;if(!save())return false;msg('تم الاسترجاع.');return true}
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click()}
+function home(){open=true;bump();
+app.innerHTML=`<div class="row"><h1>${esc(title())}</h1><button id="gear" aria-label="الإعدادات">⚙️</button></div><div class="row"><input id="q" placeholder="ابحث باسم الطالب" value="${esc(q)}"><button class="p" id="add">+ طالب</button></div><div id="sum"></div><div id="msg" class="late"></div><div id="l"></div><small id="st"></small>`;
+$('gear').onclick=settings;$('add').onclick=()=>form();$('q').oninput=e=>{q=e.target.value;rows()};rows();show()}
+function settings(){const f=cfg.fire||{},inp=(id,t,v='',type='text')=>`<label>${t}</label><input id="${id}" type="${type}" value="${esc(v)}" dir="ltr">`,btn=(id,t,c='')=>`<button id="${id}" class="${c}">${t}</button>`;
+app.innerHTML=`<div class="row"><h2>الإعدادات</h2>${btn('back','رجوع')}</div><div id="msg" class="late"></div><small id="st"></small>
+<section><h2>Google Drive</h2><small>اختر ملفاً داخل مجلد Google Drive على الكمبيوتر.</small><div class="row">${btn('gd','اختيار ملف النسخة','p')}${btn('gr','استرجاع من ملف')}</div><input id="file" type="file" accept=".json" hidden></section>
+<section><h2>Firebase</h2>${inp('fk','Web API Key',f.key)}${inp('fu','Database URL',f.url)}${inp('fe','البريد الإلكتروني',f.email,'email')}${inp('fp','كلمة مرور Firebase','','password')}<div class="row">${btn('fc','ربط','p')}${btn('fr','استرجاع من Firebase')}${btn('fw','رفع بيانات هذا الجهاز')}</div></section>
+<section><h2>كلمة مرور التطبيق</h2>${inp('o','الحالية','','password')}${inp('n1','الجديدة','','password')}${inp('n2','تأكيد الجديدة','','password')}<div class="row">${btn('cp','تغيير كلمة المرور','p')}</div></section>
+<section><h2>أخرى</h2><label>اسم المعهد</label><input id="tt" value="${esc(title())}"><div class="row">${btn('st2','حفظ الاسم')}${btn('csv','تصدير إلى Excel')}${btn('dl','تنزيل نسخة')}${btn('pr','طباعة الجدول')}${btn('th','فاتح / داكن')}${btn('out','قفل الآن')}</div><small>يُقفل التطبيق تلقائياً بعد ٥ دقائق دون استخدام.</small></section>`;
+show();$('back').onclick=home;$('out').onclick=gate;
+$('gd').onclick=async()=>{if(!window.showSaveFilePicker)return msg('هذا المتصفح لا يدعم الحفظ التلقائي في ملف. استخدم Chrome أو Edge على الكمبيوتر.');try{const h=await showSaveFilePicker({suggestedName:'quran-institute-backup.json'});let old=null;try{old=JSON.parse(await(await h.getFile()).text())}catch(e){}
+if(old?.list?.length&&!data.list.length&&!await restore(old))return;handle=h;await idb(h).catch(()=>{});state.drive='متصل';await flush();msg('تم ربط الملف.')}catch(e){if(e.name!=='AbortError')msg('تعذّر ربط الملف.')}};
+$('gr').onclick=()=>$('file').click();$('file').onchange=async e=>{try{await restore(JSON.parse(await e.target.files[0].text()))}catch(x){msg('الملف غير صالح.')}e.target.value=''};
+$('fc').onclick=async()=>{try{const key=$('fk').value.trim(),url=$('fu').value.trim().replace(/\/+$/,''),email=$('fe').value.trim();if(!/^https:\/\//.test(url))return msg('رابط قاعدة البيانات يجب أن يبدأ بـ https://');
+const r=await json('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key='+encodeURIComponent(key),{method:'POST',body:JSON.stringify({email,password:$('fp').value,returnSecureToken:true})});cfg.fire={key,url,email,uid:r.localId,token:r.refreshToken};keep();await toFire();show();msg(state.fire.startsWith('⚠')?state.fire:'تم الربط.')}catch(e){msg('فشل الربط: '+e.message)}};
+$('fr').onclick=async()=>{if(!cfg.fire)return msg('اربط Firebase أولاً.');try{const d=await json(await fireUrl('latest'));if(d&&await restore(d)){cfg.fire.seen=d.updated;keep();later()}else if(!d)msg('لا توجد نسخة في Firebase.')}catch(e){msg('تعذّر الاسترجاع.')}};
+$('fw').onclick=async()=>{if(!cfg.fire||!data.list.length)return msg('لا توجد بيانات أو لم يتم الربط.');if(await ask('سيتم استبدال آخر نسخة في Firebase ببيانات هذا الجهاز. متابعة؟','نعم، ارفع')){await toFire(true);show();msg(state.fire)}};
+$('cp').onclick=()=>{const n=$('n1').value;if(hash($('o').value)!==data.lock)return msg('كلمة المرور الحالية غير صحيحة.');if(n.length<4||n!==$('n2').value)return msg('٤ خانات على الأقل مع تطابق التأكيد.');data.lock=hash(n);if(save())msg('تم تغيير كلمة المرور.')};
+$('st2').onclick=()=>{data.title=$('tt').value.trim();if(save())msg('تم حفظ الاسم.')};
+$('dl').onclick=()=>download('quran-backup-'+new Date().toLocaleDateString('en-CA')+'.json',JSON.stringify(payload()),'application/json');
+$('csv').onclick=()=>{const c=v=>'"'+String(v).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';download('quran-'+year+'.csv','\ufeff'+[['الطالب','الهاتف','القسط',...MM.map(m=>m+'/'+year)],...data.list.map(s=>[s.name,s.phone,s.fee,...MM.map(m=>s.paid[year+'-'+m]||'')])].map(r=>r.map(c).join(',')).join('\r\n'),'text/csv')};
+$('pr').onclick=()=>{home();setTimeout(()=>print(),100)};
+$('th').onclick=()=>{const dark=cfg.theme?cfg.theme==='dark':matchMedia('(prefers-color-scheme:dark)').matches;cfg.theme=dark?'light':'dark';keep();theme()}}
+function rows(){const all=data.list.map(s=>({s,c:calc(s)})).sort((a,b)=>b.c.late-a.c.late||a.s.name.localeCompare(b.s.name,'ar'));
+const got=all.reduce((t,{s})=>t+MM.reduce((a,m)=>a+(s.paid[year+'-'+m]||0),0),0);
+$('sum').innerHTML=`<small>الطلاب: ${all.length} | المدفوع في ${year}: ${fmt(got)}</small><br><span class="late">المتأخر: ${fmt(all.reduce((a,x)=>a+x.c.late,0))}</span>`;
+const old=$('l').querySelector('.grid'),pos=old?old.scrollLeft:0;
+const body=all.filter(x=>x.s.name.includes(q.trim())).map(({s,c})=>`<tr><th><button class="name" data-id="${esc(s.id)}">${esc(s.name)}<small class="${c.late?'late':''}">${c.late?'متأخر '+fmt(c.late):fmt(s.fee)+' شهرياً'}</small></button></th>${MM.map(m=>{const x=cell(s,year+'-'+m);return x.off&&!x.got?'<td class="none">–</td>':`<td><button class="box ${cls(x)}" data-s="${esc(s.id)}" data-k="${x.key}" aria-label="${esc(s.name)} ${m}/${year}" aria-pressed="${x.full}">${x.full?'✓':x.got?fmt(x.got):''}</button></td>`}).join('')}</tr>`).join('');
+$('l').innerHTML=yearBar()+(body?`<div class="grid"><table><thead><tr><th>الطالب</th>${MM.map(m=>`<td class="${year+'-'+m===thisMonth()?'now':''}">${m}</td>`).join('')}</tr></thead><tbody>${body}</tbody></table></div><small>✓ مدفوع · الأحمر متأخر · اضغط المربع للتأشير</small>`:'<p>لا يوجد طلاب هنا.</p>');
+bindYear(rows);const g=$('l').querySelector('.grid');if(g)g.scrollLeft=pos;
+$('l').querySelectorAll('.name').forEach(e=>e.onclick=()=>view(e.dataset.id));
+$('l').querySelectorAll('.box').forEach(e=>e.onclick=async()=>{if(await toggle(e.dataset.s,e.dataset.k))rows()})}
+async function toggle(id,k,amount){const s=data.list.find(x=>x.id===id),old=s.paid[k];
+if(old){if(!await ask('هل تريد إلغاء علامة الدفع لشهر '+k.slice(5)+'/'+k.slice(0,4)+' للطالب '+s.name+'؟ (المبلغ '+fmt(old)+')','نعم، ألغِ العلامة'))return false;delete s.paid[k]}
+else{const a=amount??s.fee;if(!(a>0&&a<=s.fee+.01))return msg('أدخل مبلغاً لا يتجاوز القسط الشهري.'),false;s.paid[k]=a}
+if(save())return true;old?s.paid[k]=old:delete s.paid[k];return false}
+function form(s){
+const f=(id,t,v,type='text')=>`<label>${t}</label><input id="${id}" type="${type}" value="${esc(v)}">`;
+const st=s?.start??(thisMonth()<FIRST+'-01'?FIRST+'-01':thisMonth());
+app.innerHTML=`<h2>${s?'تعديل الطالب':'طالب جديد'}</h2>${f('name','اسم الطالب',s?.name??'')}${f('phone','الهاتف',s?.phone??'','tel')}${f('fee','القسط الشهري',s?.fee??'')}<label>أول شهر للدفع (الشهر / السنة)</label><div class="row" style="flex-wrap:nowrap"><select id="sm">${MM.map(m=>`<option value="${m}">${Number(m)}</option>`).join('')}</select><input id="sy" inputmode="numeric" value="${st.slice(0,4)}"></div><div class="row"><button class="p" id="ok">حفظ الطالب</button><button id="back">رجوع</button></div><div id="msg" class="late"></div>`;
+$('sm').value=st.slice(5);$('back').onclick=()=>s?view(s.id):home();
+$('ok').onclick=()=>{const y=num($('sy').value),d={id:s?.id??'s'+Date.now(),name:$('name').value.trim(),phone:$('phone').value.trim(),fee:num($('fee').value),start:y+'-'+$('sm').value,paid:s?.paid??{}};
+if(!d.name||d.fee<=0||!(y>=FIRST&&y<2100))return msg('أدخل الاسم والقسط الشهري وسنة من 2027 فما بعد.');
+const old=data.list;data.list=old.filter(x=>x.id!==d.id).concat(d);if(save())view(d.id);else data.list=old}}
+function view(id){const s=data.list.find(x=>x.id===id),c=calc(s);
+app.innerHTML=`<div class="row"><button id="back">رجوع</button><button id="edit">تعديل</button></div><h2>${esc(s.name)}</h2><small dir="ltr">${esc(s.phone)}</small><p>القسط الشهري <b>${fmt(s.fee)}</b>${c.late?` — <span class="late">متأخر ${fmt(c.late)}</span>`:''}</p><div id="msg" class="late"></div>${yearBar()}${MM.map(m=>{const x=cell(s,year+'-'+m);return x.off&&!x.got?'':`<div class="item"><button class="box ${cls(x)}" data-k="${x.key}" aria-label="${x.key}" aria-pressed="${x.full}">${x.got?'✓':''}</button><span class="${x.isLate?'late':''}">${label(x.key)}</span>${x.got?`<b>${fmt(x.got)}</b>`:`<input id="a${m}" inputmode="decimal" value="${Math.round(s.fee*100)/100}">`}</div>`}).join('')}<div class="row"><button class="late" id="del">حذف الطالب</button></div>`;
+$('back').onclick=home;$('edit').onclick=()=>form(s);bindYear(()=>view(id));
+app.querySelectorAll('.box').forEach(e=>e.onclick=async()=>{const k=e.dataset.k,f=$('a'+k.slice(5));if(await toggle(id,k,f?num(f.value):undefined))view(id)});
+$('del').onclick=async()=>{if(!await ask('حذف الطالب وكل دفعاته؟','نعم، احذف'))return;const old=data.list;data.list=old.filter(x=>x.id!==id);if(save())home();else data.list=old}}
+gate();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+navigator.storage?.persist?.();
+</script>
+</body>
+</html>
